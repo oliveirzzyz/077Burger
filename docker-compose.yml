@@ -1,0 +1,83 @@
+# docker-compose.yml
+# Configuração completa de produção com todos os serviços
+
+version: '3.8'
+
+services:
+  # ── Banco de Dados MySQL ─────────────────────────────────
+  mysql:
+    image: mysql:8.0
+    container_name: burgerhouse_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root_password}
+      MYSQL_DATABASE: burgerhouse
+      MYSQL_USER: ${MYSQL_USER:-burgeruser}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-burger_password}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    networks:
+      - burgerhouse_net
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Backend Node.js ──────────────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: burgerhouse_backend
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: mysql://${MYSQL_USER:-burgeruser}:${MYSQL_PASSWORD:-burger_password}@mysql:3306/burgerhouse
+      JWT_SECRET: ${JWT_SECRET:-mude_este_secret_em_producao_use_uma_string_longa}
+      JWT_EXPIRES_IN: 7d
+      PORT: 3001
+      NODE_ENV: production
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:5173}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET}
+      WHATSAPP_API_URL: ${WHATSAPP_API_URL}
+      WHATSAPP_INSTANCE: ${WHATSAPP_INSTANCE}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN}
+      WHATSAPP_CLIENT_TOKEN: ${WHATSAPP_CLIENT_TOKEN}
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./backend/logs:/app/logs
+    networks:
+      - burgerhouse_net
+    command: sh -c "npx prisma migrate deploy && npx prisma db seed && node src/server.js"
+
+  # ── Frontend React ───────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:3001/api}
+    container_name: burgerhouse_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+      - "443:443"
+    networks:
+      - burgerhouse_net
+
+volumes:
+  mysql_data:
+
+networks:
+  burgerhouse_net:
+    driver: bridge

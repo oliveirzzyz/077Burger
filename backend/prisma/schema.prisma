@@ -1,0 +1,375 @@
+// prisma/schema.prisma
+// Modelagem completa do banco de dados para hamburgueria
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// USUÁRIOS (administradores do sistema)
+// ============================================================
+model Usuario {
+  id         String   @id @default(uuid())
+  nome       String
+  email      String   @unique
+  senha      String
+  role       Role     @default(ADMIN)
+  ativo      Boolean  @default(true)
+  avatar     String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@map("usuarios")
+}
+
+// ============================================================
+// CLIENTES
+// ============================================================
+model Cliente {
+  id           String    @id @default(uuid())
+  nome         String
+  whatsapp     String    @unique
+  email        String?
+  pontosFidelidade Int   @default(0)
+  totalPedidos Int       @default(0)
+  totalGasto   Float     @default(0)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  pedidos      Pedido[]
+  enderecos    Endereco[]
+  avaliacoes   Avaliacao[]
+
+  @@map("clientes")
+}
+
+// ============================================================
+// ENDEREÇOS
+// ============================================================
+model Endereco {
+  id         String   @id @default(uuid())
+  clienteId  String
+  apelido    String   @default("Casa")
+  rua        String
+  numero     String
+  complemento String?
+  bairro     String
+  cidade     String
+  estado     String
+  cep        String
+  principal  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  cliente    Cliente  @relation(fields: [clienteId], references: [id])
+  pedidos    Pedido[]
+
+  @@map("enderecos")
+}
+
+// ============================================================
+// CATEGORIAS
+// ============================================================
+model Categoria {
+  id         String    @id @default(uuid())
+  nome       String    @unique
+  descricao  String?
+  icone      String?
+  imagem     String?
+  ordem      Int       @default(0)
+  ativo      Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  produtos   Produto[]
+
+  @@map("categorias")
+}
+
+// ============================================================
+// PRODUTOS
+// ============================================================
+model Produto {
+  id              String     @id @default(uuid())
+  categoriaId     String
+  nome            String
+  descricao       String     @db.Text
+  ingredientes    String?    @db.Text
+  preco           Float
+  precoPromocional Float?
+  imagem          String?
+  tempoPreparoMin Int        @default(15)
+  tempoPreparoMax Int        @default(25)
+  calorias        Int?
+  disponivel      Boolean    @default(true)
+  destaque        Boolean    @default(false)
+  maisVendido     Boolean    @default(false)
+  totalVendas     Int        @default(0)
+  ordem           Int        @default(0)
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  categoria       Categoria  @relation(fields: [categoriaId], references: [id])
+  itensPedido     ItemPedido[]
+  produtoAdicionais ProdutoAdicional[]
+  avaliacoes      Avaliacao[]
+
+  @@map("produtos")
+}
+
+// ============================================================
+// ADICIONAIS
+// ============================================================
+model Adicional {
+  id         String   @id @default(uuid())
+  nome       String
+  preco      Float
+  categoria  String   @default("outros") // bacon, queijo, molho, extra
+  disponivel Boolean  @default(true)
+  imagem     String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  produtoAdicionais ProdutoAdicional[]
+  itensPedidoAdicionais ItemPedidoAdicional[]
+
+  @@map("adicionais")
+}
+
+// ============================================================
+// PRODUTO x ADICIONAL (N:N)
+// ============================================================
+model ProdutoAdicional {
+  produtoId   String
+  adicionalId String
+
+  produto     Produto   @relation(fields: [produtoId], references: [id])
+  adicional   Adicional @relation(fields: [adicionalId], references: [id])
+
+  @@id([produtoId, adicionalId])
+  @@map("produto_adicionais")
+}
+
+// ============================================================
+// CUPONS
+// ============================================================
+model Cupom {
+  id              String      @id @default(uuid())
+  codigo          String      @unique
+  descricao       String?
+  tipo            TipoCupom   @default(PERCENTUAL)
+  valor           Float
+  valorMinimo     Float       @default(0)
+  usoMaximo       Int?
+  usoAtual        Int         @default(0)
+  dataInicio      DateTime    @default(now())
+  dataFim         DateTime?
+  ativo           Boolean     @default(true)
+  createdAt       DateTime    @default(now())
+
+  pedidos         Pedido[]
+
+  @@map("cupons")
+}
+
+// ============================================================
+// PEDIDOS
+// ============================================================
+model Pedido {
+  id              String        @id @default(uuid())
+  numeroPedido    Int           @default(autoincrement())
+  clienteId       String?
+  enderecoId      String?
+  cupomId         String?
+
+  // Dados do cliente (caso não seja cadastrado)
+  nomeCliente     String
+  whatsappCliente String
+
+  // Tipo e status
+  tipo            TipoPedido    @default(DELIVERY)
+  status          StatusPedido  @default(PENDENTE)
+
+  // Endereço inline (para histórico)
+  enderecoRua     String?
+  enderecoNumero  String?
+  enderecoComp    String?
+  enderecoBairro  String?
+  enderecoCidade  String?
+
+  // Valores
+  subtotal        Float
+  taxaEntrega     Float         @default(0)
+  desconto        Float         @default(0)
+  total           Float
+
+  // Pagamento
+  formaPagamento  FormaPagamento
+  trocoParA       Float?        // troco para pagamento em dinheiro
+  statusPagamento StatusPagamento @default(PENDENTE)
+
+  // Observações
+  observacoes     String?       @db.Text
+
+  // Controle de tempo
+  tempoEstimado   Int?          // em minutos
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  entregueAt      DateTime?
+
+  cliente         Cliente?      @relation(fields: [clienteId], references: [id])
+  endereco        Endereco?     @relation(fields: [enderecoId], references: [id])
+  cupom           Cupom?        @relation(fields: [cupomId], references: [id])
+  itens           ItemPedido[]
+  historico       HistoricoPedido[]
+
+  @@map("pedidos")
+}
+
+// ============================================================
+// ITENS DO PEDIDO
+// ============================================================
+model ItemPedido {
+  id          String   @id @default(uuid())
+  pedidoId    String
+  produtoId   String
+  quantidade  Int
+  precoUnit   Float
+  subtotal    Float
+  observacoes String?
+
+  pedido      Pedido   @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  produto     Produto  @relation(fields: [produtoId], references: [id])
+  adicionais  ItemPedidoAdicional[]
+
+  @@map("itens_pedido")
+}
+
+// ============================================================
+// ADICIONAIS DO ITEM
+// ============================================================
+model ItemPedidoAdicional {
+  id           String     @id @default(uuid())
+  itemPedidoId String
+  adicionalId  String
+  quantidade   Int        @default(1)
+  precoUnit    Float
+
+  itemPedido   ItemPedido @relation(fields: [itemPedidoId], references: [id], onDelete: Cascade)
+  adicional    Adicional  @relation(fields: [adicionalId], references: [id])
+
+  @@map("itens_pedido_adicionais")
+}
+
+// ============================================================
+// HISTÓRICO DE STATUS DO PEDIDO
+// ============================================================
+model HistoricoPedido {
+  id         String       @id @default(uuid())
+  pedidoId   String
+  status     StatusPedido
+  mensagem   String?
+  createdAt  DateTime     @default(now())
+
+  pedido     Pedido       @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+  @@map("historico_pedidos")
+}
+
+// ============================================================
+// AVALIAÇÕES
+// ============================================================
+model Avaliacao {
+  id         String   @id @default(uuid())
+  clienteId  String
+  produtoId  String
+  nota       Int      // 1-5
+  comentario String?  @db.Text
+  aprovado   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  cliente    Cliente  @relation(fields: [clienteId], references: [id])
+  produto    Produto  @relation(fields: [produtoId], references: [id])
+
+  @@map("avaliacoes")
+}
+
+// ============================================================
+// CONFIGURAÇÕES DO SISTEMA
+// ============================================================
+model Configuracao {
+  id                    String   @id @default(uuid())
+  nomeEstabelecimento   String   @default("Burger House")
+  logoUrl               String?
+  whatsappLoja          String   @default("")
+  taxaEntregaPadrao     Float    @default(5.0)
+  pedidoMinimo          Float    @default(0)
+  tempoPreparo          Int      @default(30) // minutos
+  horarioAbre           String   @default("11:00")
+  horarioFecha          String   @default("23:00")
+  diasFuncionamento     String   @default("1,2,3,4,5,6,0") // dias da semana
+  aceitaEntrega         Boolean  @default(true)
+  aceitaRetirada        Boolean  @default(true)
+  aceitaPix             Boolean  @default(true)
+  aceitaDinheiro        Boolean  @default(true)
+  aceitaCartao          Boolean  @default(true)
+  pixChave              String?
+  pixTitular            String?
+  enderecoCompleto      String?
+  instagram             String?
+  facebook              String?
+  banner1Url            String?
+  banner2Url            String?
+  banner3Url            String?
+  corPrimaria           String   @default("#E63946")
+  corSecundaria         String   @default("#1D1D1D")
+  updatedAt             DateTime @updatedAt
+
+  @@map("configuracoes")
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  OPERADOR
+}
+
+enum TipoPedido {
+  DELIVERY
+  RETIRADA
+}
+
+enum StatusPedido {
+  PENDENTE
+  CONFIRMADO
+  PREPARANDO
+  SAIU_ENTREGA
+  ENTREGUE
+  CANCELADO
+}
+
+enum FormaPagamento {
+  PIX
+  DINHEIRO
+  CARTAO_CREDITO
+  CARTAO_DEBITO
+}
+
+enum StatusPagamento {
+  PENDENTE
+  PAGO
+  ESTORNADO
+}
+
+enum TipoCupom {
+  PERCENTUAL
+  FIXO
+  FRETE_GRATIS
+}
